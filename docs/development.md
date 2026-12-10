@@ -1,5 +1,11 @@
 # 开发与构建
 
+## 2026-12-10 · 0.7.3 在 macOS 上的刷写与 HID 验收
+
+从标签 `v0.7.3-qmk` 的 [发布流水线](https://github.com/Shinku-Chen/doio-kb16-codex-micro/actions/runs/48501309909) 核对正式 BIN 的 SHA-256 为 `15b8101170006b6dbadd1869437d8a15cdc230bb21d5de4ee2508b3816453d83`。Maple alt 2 一次写入应用区 50,400 字节，返回 `Download done.` 与 `dfuMANIFEST-WAIT-RESET`。dfu-util 退出码为 74。设备随后自动枚举为 Codex Micro，运行版本为 `0.7.3-qmk`。
+
+Mac 读到 Codex Raw HID 接口只有中断 IN 端点 `0x82`。用普通 hidapi 连续单发 10 次 `device.status`，每次收齐同编号回复后才发下一条，耗时 2.35–4.16 毫秒，中位数 3.73 毫秒。Cindy 的 Work Louder 服务随后记录 `Codex Micro lighting connected`，设置页显示 USB 已连接及新固件版本。SDK 读取键位文件时仍会收到 `fs.read` 未实现的提示，并使用默认键位。本轮升级沿用 VIA EEPROM schema 1，跳过配置备份与逐项比对。
+
 ## 2026-11-04：0.7.2 正式发布与 Windows 刷写
 
 用户授权提交、Release 与刷机后，提交 `d0ce763f58f8b9ab989f1c2d531b6f7b7c2d2360` 推送到 main，并创建新标签 `v0.7.2-qmk`。标签流水线 `41839735013` 的 build/release 均成功，同提交 main 流水线 `41839734821` 成功。五份正式附件由 `github-actions[bot]` 发布；Mac 和 PC 分别下载正式附件，校验全部资产摘要，并使用真实流水线元数据执行 `release_bundle.py verify`，包括校验和、manifest、BIN/HEX、DFU CRC、双 USB 描述符和应用区边界。未上传本地候选、覆盖旧发布或移动旧标签。
