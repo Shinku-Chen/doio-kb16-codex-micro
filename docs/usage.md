@@ -22,13 +22,13 @@
 
 ## 0.7.2 流水线固件刷写
 
-从 [v0.7.2-qmk Release](https://github.com/Shinku-Chen/doio-kb16-codex-micro/releases/tag/v0.7.2-qmk) 下载五份流水线附件并检查 BUILD-INFO.json、SHA256SUMS。升级前必须导出 VIA 配置并保留官方回退镜像。0.7.2 将 VIA marker 改为固定 `KB` + schema 1；从 0.7.1/更旧首次升级会恢复一次 VIA 默认（键位/encoder/宏/布局选项），之后同 schema 跨编译日期/版本保留。不迁移旧页序/自定义位置；只校验格式标记，不是 payload CRC。
+从 [v0.7.3-qmk Release](https://github.com/Shinku-Chen/doio-kb16-codex-micro/releases/tag/v0.7.3-qmk) 下载五份流水线附件并检查 BUILD-INFO.json、SHA256SUMS。升级前必须导出 VIA 配置并保留官方回退镜像。0.7.2 将 VIA marker 改为固定 `KB` + schema 1；从 0.7.1/更旧首次升级会恢复一次 VIA 默认（键位/encoder/宏/布局选项），之后同 schema 跨编译日期/版本保留。不迁移旧页序/自定义位置；只校验格式标记，不是 payload CRC。
 
 断开 USB 拆开外壳，露出 PCB 内部 RESET 并做好绝缘；接回 USB，先执行等待命令，再短按内部 RESET 并松开：
 
 ```bash
 dfu-util -w -a 2 -d 1EAF:0003 \
-  -D doio_kb16_rev2_codex_micro_v0.7.2-qmk.bin
+  -D doio_kb16_rev2_codex_micro_v0.7.3-qmk.bin
 ```
 
 仅允许 Maple alt 2 应用区 `0x08002000`；不要改 Bootloader、读保护或做全片擦除。下载期间不拔线；完成后核对重新枚举和 0.7.2-qmk 版本，不因复位阶段返回 74 就重复刷。异常恢复、断电拆机和来源/哈希检查继续遵守下方完整步骤，替换为本版附件。**本次按用户授权只刷写一次；正式 0.7.2 已刷入，并通过 USB/RPC 确认运行在 Codex L0。白光行为验收来自 `db2cdf1` 同逻辑开发镜像；EEPROM 修复未做实机掉电或 Flash 读回；普通层灯光、真实长时间无空闲关闭及光度测量未验收。**

@@ -199,6 +199,10 @@ with tempfile.TemporaryDirectory(prefix="kb16-tests-") as scratch:
     (directory / "usb_setup_under_test.h").write_text(usb_source[setup_start:setup_end])
 
     descriptors = (REPO / "firmware/qmk-core-patches/tmk_core/protocol/usb_descriptor.c").read_text()
+    (directory / "prepare_descriptors_under_test.h").write_text(function(descriptors, "static void poc_prepare_descriptors("))
+    config_start = descriptors.index("case DTYPE_Configuration:")
+    config_end = descriptors.index("break;", config_start) + len("break;")
+    (directory / "config_descriptor_under_test.h").write_text(descriptors[config_start:config_end])
     hid_start = descriptors.index("case HID_DTYPE_HID:")
     raw_start = descriptors.index("case RAW_INTERFACE:", hid_start)
     raw_end = descriptors.index("break;", descriptors.index("Address = &ConfigurationDescriptor.Raw_HID;", raw_start)) + len("break;")

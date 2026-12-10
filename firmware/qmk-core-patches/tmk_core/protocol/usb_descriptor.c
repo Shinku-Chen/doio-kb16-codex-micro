@@ -36,6 +36,8 @@
     this software.
 */
 
+#include <stddef.h>
+
 #include "util.h"
 #include "report.h"
 #include "usb_descriptor.h"
@@ -1270,11 +1272,11 @@ const USB_Descriptor_String_t PROGMEM ViaProductString = {
 };
 
 static USB_Descriptor_Device_t        poc_via_device;
-static USB_Descriptor_Configuration_t poc_via_configuration;
-static bool                           poc_via_descriptors_ready;
+static USB_Descriptor_Configuration_t poc_configuration;
+static bool                           poc_descriptors_ready;
 
-static void poc_prepare_via_descriptors(void) {
-    if (poc_via_descriptors_ready) {
+static void poc_prepare_descriptors(void) {
+    if (poc_descriptors_ready) {
         return;
     }
 
@@ -1283,12 +1285,23 @@ static void poc_prepare_via_descriptors(void) {
     poc_via_device.ProductID     = POC_VIA_PRODUCT_ID;
     poc_via_device.ReleaseNumber = POC_VIA_DEVICE_VER;
 
-    memcpy(&poc_via_configuration, &ConfigurationDescriptor, sizeof(poc_via_configuration));
-    poc_via_configuration.Raw_HID.HIDReportLength      = sizeof(ViaRawReport);
-    poc_via_configuration.Raw_INEndpoint.EndpointSize  = POC_VIA_RAW_EPSIZE;
-    poc_via_configuration.Raw_OUTEndpoint.EndpointSize = POC_VIA_RAW_EPSIZE;
+    memcpy(&poc_configuration, &ConfigurationDescriptor, sizeof(poc_configuration));
+    if (poc_usb_via_mode()) {
+        poc_configuration.Raw_HID.HIDReportLength      = sizeof(ViaRawReport);
+        poc_configuration.Raw_INEndpoint.EndpointSize  = POC_VIA_RAW_EPSIZE;
+        poc_configuration.Raw_OUTEndpoint.EndpointSize = POC_VIA_RAW_EPSIZE;
+    } else {
+        // Codex 的 Output report 走 EP0 SET_REPORT。移除中断 OUT 描述符，
+        // 紧随其后的复合接口仍需按原顺序送给主机。
+        const size_t out_offset = offsetof(USB_Descriptor_Configuration_t, Raw_OUTEndpoint);
+        const size_t out_size   = sizeof(poc_configuration.Raw_OUTEndpoint);
+        uint8_t     *bytes      = (uint8_t *)&poc_configuration;
+        memmove(bytes + out_offset, bytes + out_offset + out_size, sizeof(poc_configuration) - out_offset - out_size);
+        poc_configuration.Raw_Interface.TotalEndpoints = 1;
+        poc_configuration.Config.TotalConfigurationSize -= out_size;
+    }
 
-    poc_via_descriptors_ready = true;
+    poc_descriptors_ready = true;
 }
 #endif // defined(POC_DUAL_USB) && defined(PROTOCOL_CHIBIOS)
 
@@ -1309,7 +1322,7 @@ uint16_t get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex, const 
         case DTYPE_Device:
 #if defined(POC_DUAL_USB) && defined(PROTOCOL_CHIBIOS)
             if (poc_usb_via_mode()) {
-                poc_prepare_via_descriptors();
+                poc_prepare_descriptors();
                 Address = &poc_via_device;
             } else {
                 Address = &DeviceDescriptor;
@@ -1322,16 +1335,13 @@ uint16_t get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex, const 
             break;
         case DTYPE_Configuration:
 #if defined(POC_DUAL_USB) && defined(PROTOCOL_CHIBIOS)
-            if (poc_usb_via_mode()) {
-                poc_prepare_via_descriptors();
-                Address = &poc_via_configuration;
-            } else {
-                Address = &ConfigurationDescriptor;
-            }
+            poc_prepare_descriptors();
+            Address = &poc_configuration;
+            Size    = poc_configuration.Config.TotalConfigurationSize;
 #else
             Address = &ConfigurationDescriptor;
-#endif
             Size    = sizeof(USB_Descriptor_Configuration_t);
+#endif
 
             break;
         case DTYPE_String:
@@ -1412,8 +1422,8 @@ uint16_t get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex, const 
                 case RAW_INTERFACE:
 #if defined(POC_DUAL_USB) && defined(PROTOCOL_CHIBIOS)
                     if (poc_usb_via_mode()) {
-                        poc_prepare_via_descriptors();
-                        Address = &poc_via_configuration.Raw_HID;
+                        poc_prepare_descriptors();
+                        Address = &poc_configuration.Raw_HID;
                         Size = sizeof(USB_HID_Descriptor_HID_t);
                         break;
                     }

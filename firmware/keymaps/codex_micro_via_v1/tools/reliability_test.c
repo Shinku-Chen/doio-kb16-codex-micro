@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <limits.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -741,15 +742,51 @@ static void test_control_queue_and_packets(void) {
 }
 
 typedef struct __attribute__((packed)) { uint8_t header[7]; uint16_t HIDReportLength; } USB_HID_Descriptor_HID_t;
-static const struct { USB_HID_Descriptor_HID_t Raw_HID; } ConfigurationDescriptor = {.Raw_HID.HIDReportLength = 36};
-static struct { USB_HID_Descriptor_HID_t Raw_HID; } poc_via_configuration;
-static void poc_prepare_via_descriptors(void) { poc_via_configuration.Raw_HID.HIDReportLength = 34; }
+// 保留 USB 线上各字段的位置；末尾的第二个接口用来检测删除 OUT 时的截断或错位。
+typedef struct __attribute__((packed)) { uint8_t header[4]; uint16_t EndpointSize; uint8_t interval; } test_endpoint_t;
+typedef struct __attribute__((packed)) {
+    struct __attribute__((packed)) { uint8_t header[2]; uint16_t TotalConfigurationSize; uint8_t rest[5]; } Config;
+    struct { uint8_t header[4], TotalEndpoints, rest[4]; } Raw_Interface;
+    USB_HID_Descriptor_HID_t Raw_HID;
+    test_endpoint_t Raw_INEndpoint, Raw_OUTEndpoint;
+    uint8_t next_interface[9];
+} USB_Descriptor_Configuration_t;
+
+static const USB_Descriptor_Configuration_t ConfigurationDescriptor = {
+    .Config = {.header = {9, 2}, .TotalConfigurationSize = sizeof(USB_Descriptor_Configuration_t)},
+    .Raw_Interface = {.header = {9, 4}, .TotalEndpoints = 2},
+    .Raw_HID = {.header = {9, 0x21}, .HIDReportLength = 36},
+    .Raw_INEndpoint = {.header = {7, 5, 0x82, 3}, .EndpointSize = 64, .interval = 1},
+    .Raw_OUTEndpoint = {.header = {7, 5, 3, 3}, .EndpointSize = 64, .interval = 1},
+    .next_interface = {9, 4, 2, 0, 1, 3, 0, 0, 0},
+};
+static USB_Descriptor_Configuration_t poc_configuration;
+static struct { uint16_t VendorID, ProductID, ReleaseNumber; } poc_via_device, DeviceDescriptor;
+static bool poc_descriptors_ready;
+extern const uint8_t ViaRawReport[34];
+enum { POC_VIA_VENDOR_ID = 0xd010, POC_VIA_PRODUCT_ID = 0x1601, POC_VIA_DEVICE_VER = 1, POC_VIA_RAW_EPSIZE = 32, DTYPE_Configuration = 2 };
+#include "prepare_descriptors_under_test.h"
 
 static void test_hid_descriptor_selection(void) {
     for (unsigned mode = 0; mode < 2; ++mode) {
-        poc_usb_select(mode == 0 ? POC_USB_DESC_VIA : POC_USB_DESC_CODEX);
+        bool via = mode == 0;
+        poc_usb_select(via ? POC_USB_DESC_VIA : POC_USB_DESC_CODEX);
+        poc_descriptors_ready = false; // USB 身份切换会重启 MCU。
         const void *Address = NULL;
         uint16_t Size = 0;
+        switch (DTYPE_Configuration) {
+#include "config_descriptor_under_test.h"
+        }
+        assert(Address == &poc_configuration);
+        assert(Size == sizeof(ConfigurationDescriptor) - (via ? 0 : sizeof(test_endpoint_t)));
+        assert(poc_configuration.Config.TotalConfigurationSize == Size);
+        assert(poc_configuration.Raw_Interface.TotalEndpoints == (via ? 2 : 1));
+        assert(poc_configuration.Raw_INEndpoint.header[2] == 0x82 && poc_configuration.Raw_INEndpoint.EndpointSize == (via ? 32 : 64));
+        if (via) {
+            assert(poc_configuration.Raw_OUTEndpoint.header[2] == 3 && poc_configuration.Raw_OUTEndpoint.EndpointSize == 32);
+        }
+        const uint8_t *tail = (const uint8_t *)Address + Size - sizeof(ConfigurationDescriptor.next_interface);
+        assert(memcmp(tail, ConfigurationDescriptor.next_interface, sizeof(ConfigurationDescriptor.next_interface)) == 0);
         switch (RAW_INTERFACE) {
 #include "hid_descriptor_under_test.h"
         }
@@ -757,7 +794,7 @@ static void test_hid_descriptor_selection(void) {
         const USB_HID_Descriptor_HID_t *descriptor = Address;
         assert(descriptor->HIDReportLength == (mode == 0 ? 34 : 36));
     }
-    puts("PASS: standalone HID descriptor selects the matching VIA/Codex configuration header");
+    puts("PASS: Codex advertises only Raw IN for EP0 writes; VIA retains both endpoints and following interfaces are intact");
 }
 
 
